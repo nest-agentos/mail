@@ -1,5 +1,19 @@
 # @nestos/mail
 
+## 独立安装与开发
+
+```sh
+npm install @nestos/mail @nestos/vfs-core
+# 在本仓库开发
+pnpm install --frozen-lockfile
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm pack
+```
+
+根入口与 `/contracts` 入口不依赖 NestOS 服务；可选 `/ui` 入口使用原生 DOM，并通过宿主传入文案、图标及导航。按需引入 `@nestos/mail/ui.css`。Node 或只使用领域功能的消费者无需导入 UI。
+
 独立、平台中立的 VFS 邮件归档模块；不依赖 NestOS、Session、Flow、Node 或数据库私有接口。
 
 - 根入口：`MailArchive`、`SeqMailIndex`、邮件解析。宿主注入已授权的邮件/索引文件视图、索引位置、操作 ID 与诊断函数。
