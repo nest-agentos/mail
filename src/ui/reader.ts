@@ -13,8 +13,8 @@ export class ThreadReader {
     private closed = false;
     private readonly pending = new Set<Promise<unknown>>();
     constructor(private readonly options: MailUIOptions, private readonly failure: (error: unknown, stage: string) => void) {}
-    open(id: string): Promise<string | undefined> {return this.track(this.prepare(id, ++this.revision));}
-    private async prepare(id: string, generation: number): Promise<string | undefined> {
+    open(id: string): Promise<MailThreadPage | undefined> {return this.track(this.prepare(id, ++this.revision));}
+    private async prepare(id: string, generation: number): Promise<MailThreadPage | undefined> {
         const page = await this.options.client.readThread({id});
         if (generation !== this.revision || this.closed) return;
         const view = this.mount(page);
@@ -22,7 +22,8 @@ export class ThreadReader {
         catch (error) {await this.release(view); throw error;}
         if (generation !== this.revision || this.closed) {await this.release(view); return;}
         const previous = this.view; this.view = view; this.options.editor.replaceChildren(view.section);
-        await this.release(previous); return page.id;
+        await this.release(previous);
+        if (generation === this.revision && !this.closed && view === this.view) return page;
     }
     private mount(page: MailThreadPage): View {
         const {presentation: p} = this.options, abort = new AbortController(), signal = abort.signal;
@@ -99,7 +100,7 @@ export class ThreadReader {
         const failed = results.find(result => result.status === 'rejected'); if (failed?.status === 'rejected') throw failed.reason;
     }
     private async release(view?: View): Promise<void> {view?.abort.abort(); view?.releaseOutline?.(); view?.list.destroy(); if (view) await this.releaseMessages(view.messages);}
-    setVisible(visible: boolean): void {this.view?.list.setActive(visible);}
+    setVisible(visible: boolean): void {if (!visible) this.revision++; this.view?.list.setActive(visible);}
     suspend(): void {this.revision++; this.closed = true; this.view?.abort.abort();}
     async destroy(): Promise<void> {this.suspend(); await Promise.allSettled([...this.pending]); await this.release(this.view); this.view = undefined;}
 }

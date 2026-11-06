@@ -3,7 +3,8 @@ export interface MailSource {id: string; name: string; providerId: string; provi
 export interface MailSummary {
     id: string; sourceId: string; subject: string; from: string; to: string; date: number; modified: number; size: number; version: string;
 }
-export interface MailThread extends MailSummary {count: number}
+export interface MailThread extends MailSummary {count: number; unread: boolean; readSnapshot: string}
+export interface MailReadConfirmation {id: string; readSnapshot: string}
 export interface MailQuery {sourceId?: string; search?: string; searchMode?: 'headers' | 'content'; page?: number}
 export interface MailPage {
     threads: MailThread[]; sources: Array<MailSource & {count: number}>;
@@ -12,13 +13,14 @@ export interface MailPage {
 export interface MailDocument {subject: string; from: string; to: string; date: number; body: string}
 export interface MailThreadQuery {id: string; offset?: number; revision?: string; sourceId?: string}
 export interface MailThreadPage {
-    id: string; subject: string; revision: string; total: number; offset: number; nextOffset?: number;
+    id: string; subject: string; revision: string; readSnapshot: string; total: number; offset: number; nextOffset?: number;
     messages: Array<MailSummary & {body: string; source: MailSource}>;
 }
 /** Calls operate on one host-authorized archive; callers never choose a filesystem root. */
 export interface MailClient {
     queryMail(query?: MailQuery): Promise<MailPage>;
     readThread(query: MailThreadQuery): Promise<MailThreadPage>;
+    confirmThreadRead(confirmation: MailReadConfirmation): Promise<void>;
     refreshMail(): Promise<void>;
     dispose(): Promise<void>;
 }

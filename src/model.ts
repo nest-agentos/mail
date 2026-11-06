@@ -26,7 +26,7 @@ export function threadId(sourceId: string, subject: string): string {
 }
 export function safeCode(error: unknown): string {
     const code = (error as {code?: string})?.code ?? (error instanceof Error ? error.message : '');
-    return /^(MAIL_[A-Z_]+|ENOENT|EACCES|EIO|ENETUNREACH|ECONFLICT|ECAPABILITY)$/.test(code) ? code
+    return /^(MAIL_[A-Z_]+|ENOENT|EACCES|EIO|ENETUNREACH|ECONFLICT|ECAPABILITY|EROFS|ENOSPC|EDQUOT)$/.test(code) ? code
         : error instanceof SyntaxError ? 'MAIL_SOURCE_INVALID' : 'MAIL_READ_FAILED';
 }
 

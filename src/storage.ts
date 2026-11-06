@@ -5,6 +5,24 @@ export interface MailIndex {revision: number; rows: IndexedMail[]; sources: Mail
 interface Manifest {format: 1; revision: number; ids: string[]; sources: MailSource[]; warnings: string[]}
 export class SeqMailIndex {
     constructor(private readonly fs: IFileSystem, private readonly path: string) {}
+    async readStates(ids: string[]): Promise<Record<string, string | undefined>> {
+        if (!await this.fs.driver.exists(this.path)) return {};
+        const seq = this.fs.meta.seq;
+        if (!seq?.transaction) throw new Error('MAIL_READ_STATE_UNSUPPORTED');
+        return seq.transaction(async tx => {
+            const entries = await tx.getEntries(this.path, ids.map(readKey));
+            return Object.fromEntries(ids.map(id => [id, entries[readKey(id)]]));
+        });
+    }
+    async confirmRead(revision: number, id: string, snapshot: string): Promise<void> {
+        const seq = this.fs.meta.seq;
+        if (!seq?.transaction) throw new Error('MAIL_READ_STATE_UNSUPPORTED');
+        await seq.transaction(async tx => {
+            const manifest = JSON.parse(await tx.getEntry(this.path, 'index') ?? '{}') as Manifest;
+            if (manifest.revision !== revision) throw new Error('MAIL_READ_STALE');
+            await tx.setEntry(this.path, readKey(id), snapshot);
+        });
+    }
     async read(): Promise<MailIndex> {
         if (!await this.fs.driver.exists(this.path)) return {revision: 0, rows: [], sources: [], warnings: []};
         const seq = this.fs.meta.seq;
@@ -40,3 +58,4 @@ export class SeqMailIndex {
     }
 }
 const key = (id: string) => 'message/' + encodeURIComponent(id);
+const readKey = (id: string) => 'read/' + encodeURIComponent(id);

@@ -4,6 +4,7 @@ import {parseMail} from './model';
 import {newest, validateThreadQuery} from './query';
 import {pool, stamp, text} from './scan';
 import type {MailIndex} from './storage';
+import {threadSnapshot} from './read-state';
 export async function readThread(index: MailIndex, files: IFileSystem, query: MailThreadQuery, invalidate: () => void): Promise<MailThreadPage> {
     validateThreadQuery(query);
     const resolved = index.rows.find(row => row.summary.id === query.id)?.thread ?? query.id;
@@ -24,6 +25,6 @@ export async function readThread(index: MailIndex, files: IFileSystem, query: Ma
         return {...row.summary, body: document.body, source: sources.get(row.summary.sourceId)!};
     });
     const next = offset + messages.length;
-    return {id: resolved, subject: rows[0].summary.subject, revision: String(index.revision), total: rows.length, offset,
+    return {id: resolved, subject: rows[0].summary.subject, revision: String(index.revision), readSnapshot: threadSnapshot(rows), total: rows.length, offset,
         nextOffset: next < rows.length ? next : undefined, messages};
 }

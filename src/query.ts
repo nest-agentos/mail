@@ -1,6 +1,7 @@
 import {MAIL_PAGE_SIZE, type MailPage, type MailQuery, type MailThread, type MailThreadQuery} from './contracts';
 import {normalizeSearch} from './model';
 import type {IndexedMail, MailIndex} from './storage';
+import {threadSnapshot} from './read-state';
 export const newest = (a: IndexedMail, b: IndexedMail) => (b.summary.date || b.summary.modified) - (a.summary.date || a.summary.modified) || a.summary.id.localeCompare(b.summary.id);
 function validText(value: unknown, limit: number): boolean {return value === undefined || typeof value === 'string' && value.length <= limit;}
 function validInteger(value: unknown, minimum: number): boolean {return value === undefined || Number.isSafeInteger(value) && Number(value) >= minimum;}
@@ -29,7 +30,7 @@ export function queryIndex(index: MailIndex, query: MailQuery): MailPage {
         group.rows.push(row); group.matches ||= matches; groups.set(row.thread, group);
     }
     const threads: MailThread[] = [...groups].filter(([, group]) => group.matches).map(([id, group]) => {
-        group.rows.sort(newest); return {...group.rows[0].summary, id, count: group.rows.length};
+        group.rows.sort(newest); return {...group.rows[0].summary, id, count: group.rows.length, unread: true, readSnapshot: threadSnapshot(group.rows)};
     }).sort((a, b) => (b.date || b.modified) - (a.date || a.modified) || a.id.localeCompare(b.id));
     const page = Math.min(query.page ?? 1, Math.max(1, Math.ceil(threads.length / MAIL_PAGE_SIZE)));
     return {threads: threads.slice((page - 1) * MAIL_PAGE_SIZE, page * MAIL_PAGE_SIZE), total: threads.length, page, pageSize: MAIL_PAGE_SIZE,

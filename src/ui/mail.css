@@ -8,6 +8,10 @@
 .mail__row { display: flex; flex-direction: column; gap: 6px; padding: 12px; width: 100%; text-align: left; color: inherit; background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
 .mail__row:hover, .mail__row[aria-current=true] { background: var(--vscode-list-activeSelectionBackground, #dbeafe); }
 .mail__subject { line-height: 1.4; overflow-wrap: anywhere; }
+.mail__row[data-unread=false] .mail__subject { font-weight: 400; }
+.mail__row[data-unread=true] .mail__subject { font-weight: 700; }
+.mail__read-status { align-self: flex-start; font-size: 12px; color: var(--text-secondary, #64748b); }
+.mail__row[data-unread=true] .mail__read-status { color: var(--vscode-textLink-foreground, #2563eb); font-weight: 600; }
 .mail__summary, .mail__thread-info, .mail__page { font-size: 12px; color: var(--text-secondary, #64748b); overflow-wrap: anywhere; }
 .mail__pager { justify-content: space-between; padding: 8px 12px; border-top: 1px solid var(--mm-border-color, #e5e7eb); }
 .mail__button { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; padding: 6px 10px; color: inherit; background: transparent; border: 1px solid var(--mm-border-color, #e5e7eb); border-radius: 6px; cursor: pointer; }

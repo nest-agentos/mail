@@ -1,4 +1,4 @@
-import type {MailPage, MailQuery} from '../contracts';
+import type {MailPage, MailQuery, MailThreadPage} from '../contracts';
 import {ThreadReader} from './reader';
 import {button, element, type MailUIOptions} from './ports';
 export type {MailUIOptions, MailPresentation, MailReader} from './ports';
@@ -8,6 +8,8 @@ export class MailWorkbench {
     private query: MailQuery = {page: 1};
     private revision = 0;
     private active = '';
+    private readonly snapshots = new Map<string, string>();
+    private readonly confirmations = new Set<Promise<void>>();
     private visible = true;
     private dirty = false;
     private loading?: Promise<void>;
@@ -75,12 +77,14 @@ export class MailWorkbench {
             if (!group) {group = element('optgroup', ''); group.label = source.provider; groups.set(source.providerId, group); this.source.append(group);}
             const option = element('option', '', `${source.account} · ${source.name} (${source.count})`); option.value = source.id; group.append(option);
         }
-        this.source.value = selected; this.list.replaceChildren();
+        this.source.value = selected; this.list.replaceChildren(); this.snapshots.clear();
         for (const thread of page.threads) {
             const row = button(thread.subject, () => {void this.openResource(thread.id).catch(error => this.failure(error, 'thread.open'));}, this.abort.signal);
             row.className = 'mail__row'; row.dataset.threadId = thread.id;
+            this.snapshots.set(thread.id, thread.readSnapshot);
             row.replaceChildren(element('strong', 'mail__subject', thread.subject), element('span', 'mail__summary',
                 [thread.from, thread.date ? new Date(thread.date).toLocaleString() : '', `${thread.count} ${t('messages')}`].filter(Boolean).join(' · ')));
+            this.readStatus(row, thread.unread);
             row.setAttribute('aria-current', String(this.active === thread.id)); this.list.append(row);
         }
         if (!page.threads.length) this.list.append(element('p', 'mail__empty', t('noResults')));
@@ -94,12 +98,37 @@ export class MailWorkbench {
     async openResource(id: string): Promise<void> {
         if (!id || id === '/') return;
         try {
-            const active = await this.reader.open(id); if (!active || this.abort.signal.aborted) return;
+            const page = await this.reader.open(id); if (!page || !this.visible || this.abort.signal.aborted) return;
+            const active = page.id;
             this.active = active; this.options.selected?.(active);
             for (const row of this.list.querySelectorAll<HTMLElement>('[data-thread-id]')) row.setAttribute('aria-current', String(row.dataset.threadId === active));
+            const confirmation = this.confirmRead(page); this.confirmations.add(confirmation);
+            void confirmation.then(() => this.confirmations.delete(confirmation), () => this.confirmations.delete(confirmation));
         } catch (error) {this.failure(error, 'thread.open');}
     }
     getActiveResourceId(): string {return this.active;}
+    private readStatus(row: HTMLElement, unread: boolean): void {
+        row.dataset.unread = String(unread);
+        let status = row.querySelector<HTMLElement>('.mail__read-status');
+        if (!status) {status = element('span', 'mail__read-status'); row.append(status);}
+        status.textContent = this.options.presentation.text(unread ? 'unread' : 'read');
+        row.setAttribute('aria-label', `${row.querySelector('.mail__subject')?.textContent ?? ''} · ${status.textContent}`);
+    }
+    private async confirmRead(page: MailThreadPage): Promise<void> {
+        try {
+            await this.options.client.confirmThreadRead({id: page.id, readSnapshot: page.readSnapshot});
+            if (this.abort.signal.aborted) return;
+            this.revision++;
+            if (this.snapshots.get(page.id) === page.readSnapshot) {
+                for (const row of this.list.querySelectorAll<HTMLElement>('[data-thread-id]')) if (row.dataset.threadId === page.id) this.readStatus(row, false);
+            }
+            await this.refresh();
+        } catch (error) {
+            const code = (error as {code?: string})?.code ?? (error instanceof Error ? error.message : '');
+            if (code === 'MAIL_READ_STALE') this.invalidateFromEvents();
+            else this.failure(error, 'state.confirm');
+        }
+    }
     captureRecovery(): unknown {return {...this.query};}
     restoreRecovery(value: unknown): void {
         if (!value || typeof value !== 'object') return;
@@ -110,13 +139,13 @@ export class MailWorkbench {
     invalidateFromEvents(): void {this.revision++; this.dirty = true; if (this.visible) void this.refresh();}
     setVisible(visible: boolean): void {this.visible = visible; this.reader.setVisible(visible); if (visible && this.dirty) void this.refresh();}
     suspendForRecovery(): void {this.abort.abort(); clearTimeout(this.timer); this.reader.suspend();}
-    async destroy(): Promise<void> {this.suspendForRecovery(); await this.loading; await this.reader.destroy(); await this.options.client.dispose();}
+    async destroy(): Promise<void> {this.suspendForRecovery(); await this.loading; await this.reader.destroy(); await Promise.allSettled([...this.confirmations]); await this.options.client.dispose();}
     private failure(error: unknown, stage: string): void {
         if (this.abort.signal.aborted) return;
         const raw = (error as {code?: string})?.code ?? (error instanceof Error ? error.message : '');
         const selection = stage === 'thread.selection';
-        const code = selection && /^[A-Z][A-Z0-9_]{0,79}$/.test(raw) ? raw : /^(?:MAIL_[A-Z_]+|CALL_TARGET_UNAVAILABLE|SUBMISSION_UNKNOWN|DOCUMENT_CONTEXT_TOO_LARGE|EACCES|EIO|ENOENT|ECONFLICT)$/.test(raw) ? raw : 'MAIL_READ_FAILED';
-        this.alert.textContent = this.options.presentation.text(selection ? 'selectionFailed' : 'failed') + ' · ' + code;
+        const code = selection && /^[A-Z][A-Z0-9_]{0,79}$/.test(raw) ? raw : /^(?:MAIL_[A-Z_]+|CALL_TARGET_UNAVAILABLE|SUBMISSION_UNKNOWN|DOCUMENT_CONTEXT_TOO_LARGE|EACCES|EIO|ENOENT|ECONFLICT|EROFS|ENOSPC|EDQUOT)$/.test(raw) ? raw : 'MAIL_READ_FAILED';
+        this.alert.textContent = this.options.presentation.text(selection ? 'selectionFailed' : stage === 'state.confirm' ? 'readStateFailed' : 'failed') + ' · ' + code;
         try {this.options.presentation.diagnostic?.({operation: 'mail.view', operationId: this.options.presentation.createOperationId(), stage, result: 'failure', code, durationMs: 0});} catch { /* Diagnostics do not alter UI recovery. */ }
     }
 }

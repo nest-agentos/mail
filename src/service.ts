@@ -1,6 +1,7 @@
 import {readThread} from './thread';
 import type {IFileSystem} from '@nestos/vfs-core';
-import type {MailClient, MailDiagnostic, MailQuery, MailThreadPage, MailThreadQuery} from './contracts';
+import type {MailClient, MailDiagnostic, MailQuery, MailReadConfirmation, MailThreadPage, MailThreadQuery} from './contracts';
+import {threadSnapshot, validateReadConfirmation} from './read-state';
 import {safeCode, mailError} from './model';
 import {queryIndex, validateQuery, validateThreadQuery} from './query';
 import {scan} from './scan';
@@ -26,7 +27,12 @@ export class MailArchive implements MailClient {
         this.stop = options.files.onAny?.(event => {if (event.type.startsWith('node:')) this.invalidate();}) ?? (() => {});
     }
     async queryMail(query: MailQuery = {}) {
-        return this.trace('mail.query', 'index.query', async () => {validateQuery(query); return queryIndex(await this.ready(), query);});
+        return this.trace('mail.query', 'index.query', async () => {
+            validateQuery(query); const index = await this.ready(), page = queryIndex(index, query);
+            const states = await this.trace('mail.read-state', 'state.load', () => this.store.readStates(page.threads.map(thread => thread.id)));
+            for (const thread of page.threads) thread.unread = states[thread.id] !== thread.readSnapshot;
+            return page;
+        });
     }
     async readThread(query: MailThreadQuery): Promise<MailThreadPage> {
         return this.trace('mail.thread', 'body.read', async () => {
@@ -35,6 +41,16 @@ export class MailArchive implements MailClient {
         });
     }
     async refreshMail(): Promise<void> {await this.trace('mail.refresh', 'index.refresh', async () => {this.invalidate(); await this.ready();});}
+    async confirmThreadRead(confirmation: MailReadConfirmation): Promise<void> {
+        const operationId = this.options.createOperationId();
+        await this.trace('mail.read-state', 'state.confirm', async () => {
+            validateReadConfirmation(confirmation);
+            const {id, readSnapshot} = confirmation;
+            const index = await this.ready(), rows = index.rows.filter(row => row.thread === id);
+            if (!rows.length || threadSnapshot(rows) !== readSnapshot) throw new Error('MAIL_READ_STALE');
+            await this.trace('mail.read-state', 'state.persist', () => this.store.confirmRead(index.revision, id, readSnapshot), operationId);
+        }, operationId);
+    }
     private invalidate(): void {this.generation++; this.dirty = true;}
     private ready(): Promise<MailIndex> {
         if (this.closed) return Promise.reject(new Error('MAIL_CLOSED'));
@@ -65,15 +81,19 @@ export class MailArchive implements MailClient {
         }
         throw new Error('MAIL_ARCHIVE_CHANGING');
     }
-    private trace<T>(operation: string, stage: string, read: () => Promise<T>): Promise<T> {
+    private trace<T>(operation: string, stage: string, read: () => Promise<T>, operationId?: string): Promise<T> {
         if (this.closed) return Promise.reject(new Error('MAIL_CLOSED'));
-        const pending = this.observe(operation, stage, read); this.operations.add(pending);
+        const pending = this.observe(operation, stage, read, operationId); this.operations.add(pending);
         void pending.then(() => this.operations.delete(pending), () => this.operations.delete(pending)); return pending;
     }
-    private async observe<T>(operation: string, stage: string, read: () => Promise<T>): Promise<T> {
-        const operationId = this.options.createOperationId(), started = Date.now();
+    private async observe<T>(operation: string, stage: string, read: () => Promise<T>, operationId = this.options.createOperationId()): Promise<T> {
+        const started = Date.now();
         try {const result = await read(); this.report({operation, operationId, stage, result: 'success', durationMs: Date.now() - started}); return result;}
-        catch (error) {const code = safeCode(error); this.report({operation, operationId, stage, result: 'failure', code, durationMs: Date.now() - started}); throw mailError(code);}
+        catch (error) {
+            const raw = safeCode(error), code = raw === 'MAIL_READ_FAILED' && stage === 'state.persist' ? 'MAIL_READ_STATE_PERSIST_FAILED'
+                : raw === 'MAIL_READ_FAILED' && stage === 'state.load' ? 'MAIL_READ_STATE_LOAD_FAILED' : raw;
+            this.report({operation, operationId, stage, result: 'failure', code, durationMs: Date.now() - started}); throw mailError(code);
+        }
     }
     private report(record: MailDiagnostic): void {try {this.options.diagnostic?.(record);} catch { /* Diagnostics do not alter archive reads. */ }}
     dispose(): Promise<void> {
