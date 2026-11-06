@@ -1,3 +1,4 @@
+@import '@nestos/ui-common/navigation.css';
 .mail__sidebar { display: flex; flex-direction: column; width: clamp(300px, 30vw, 420px); min-height: 0; color: var(--text-primary, #1e293b); background: var(--mm-sidebar-bg, #f9f9f9); }
 .mail__sidebar-header, .mail__thread-header, .mail__actions, .mail__pager { display: flex; align-items: center; gap: 8px; }
 .mail__sidebar-header { padding: 12px; }

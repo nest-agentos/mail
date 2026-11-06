@@ -110,3 +110,16 @@ it('keeps loaded readers and allows retry if mounting an appended reader fails',
     more.click(); await vi.waitFor(() => expect(f.editor.querySelectorAll('.mail__message')).toHaveLength(22));
     expect(more.hidden).toBe(true);
 });
+it('indexes message windows with date and sender and unfolds the selected reader without rebuilding it', async () => {
+    const f = await ui(1); await write(f.files, '/first/one/reply.email', 'Subject: Re: Topic 0\nFrom: repeat@example.test\nDate: Tue, 03 Nov 2026 08:30:00 +0000\n\nReply body');
+    await f.workbench.start(); f.sidebar.querySelector<HTMLButtonElement>('.mail__row')!.click();
+    await vi.waitFor(() => expect(f.editor.querySelectorAll('.mail__message')).toHaveLength(2));
+    const frames = [...f.editor.querySelectorAll<HTMLElement>('.mail__message')];
+    action(f.editor, 'outline').click(); await vi.waitFor(() => expect(f.editor.querySelectorAll('[data-outline-id]')).toHaveLength(2));
+    const entries = [...f.editor.querySelectorAll<HTMLButtonElement>('[data-outline-id]')];
+    expect(entries.some(entry => entry.textContent?.includes('repeat@example.test'))).toBe(true);
+    const targetIndex = frames.findIndex(frame => frame.classList.contains('is-collapsed'));
+    entries[targetIndex].click(); expect(frames[targetIndex].classList.contains('is-collapsed')).toBe(false);
+    expect(f.createReader).toHaveBeenCalledTimes(2);
+    await f.workbench.destroy(); expect(f.editor.querySelector('.ui-outline-popup')).toBeNull();
+});

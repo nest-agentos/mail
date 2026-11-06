@@ -40,3 +40,5 @@ pnpm pack
 验证：`pnpm --filter @nestos/mail typecheck`、`test`、`build`。
 
 选区 AI 通过可选 `onContentSelection(selection, signal)` 注入；只取可见正文中实际选择的文字，跨多封邮件保留有序不透明来源 ID。选中文字只显示入口，点击才调用宿主创建新会话。失败重试保留同一选区对象，隐藏/销毁终止观察，不撤销已接纳的执行；分页和邮件业务不进入 mdxeditor。
+
+邮件正文窗口目录通过 `ContentListView.outlineName` 配置“时间 + 发件人”，复用 ui-common 的公共目录视图与窗口注册表。重复发件人不影响按邮件 ID 定位；选择目录项展开原内容框，保留正文 reader。宿主文案新增 `outline`、`outlineEmpty` 和 `outlineError`，目录诊断不包含名称、发件人或正文。

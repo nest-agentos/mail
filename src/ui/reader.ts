@@ -1,11 +1,11 @@
 import {ContentListView, ContentReader} from '@nestos/mdxeditor';
-import {copyText} from '@nestos/ui-common';
+import {mountOutlinePopup, copyText} from '@nestos/ui-common';
 import type {MailThreadPage} from '../contracts';
 import {element, button, type MailUIOptions} from './ports';
 import {messageCard, copyMessage, type MessageView} from './message';
 interface View {
     list: ContentListView; page: MailThreadPage; section: HTMLElement; body: HTMLElement; status: HTMLElement; messages: MessageView[];
-    more: HTMLButtonElement; fold: HTMLButtonElement; unfold: HTMLButtonElement; abort: AbortController;
+    releaseOutline?: () => void; more: HTMLButtonElement; fold: HTMLButtonElement; unfold: HTMLButtonElement; abort: AbortController;
 }
 export class ThreadReader {
     private view?: View;
@@ -39,6 +39,11 @@ export class ThreadReader {
         actions.append(fold, unfold, button(p.text('copy'), () => {void copyText(view.messages.map(item => copyMessage(item.message, p.text)).join('\n\n---\n\n')).then(ok => {
             if (!ok) throw new Error('MAIL_COPY_FAILED'); if (!signal.aborted) status.textContent = p.text('copied');
         }).catch(error => this.failure(error, 'thread.copy'));}, signal, p.icons.copy));
+        const outline = button(p.text('outline'), () => {}, signal); actions.prepend(outline);
+        view.releaseOutline = mountOutlinePopup(outline, {label: p.text('outline'), emptyLabel: p.text('outlineEmpty'),
+            errorLabel: p.text('outlineError'), expandLabel: p.text('unfold'), collapseLabel: p.text('fold'),
+            read: () => view.list.getOutline(), select: id => {view.list.reveal(id);},
+            onDiagnostic: event => {try {p.diagnostic?.({...event, operation: 'mail.view', stage: 'outline.' + event.stage});} catch { /* Keep diagnostics observational. */ }}});
         header.append(title, actions); section.append(header, status, body, more); this.update(view); return view;
     }
     private async append(view: View, page: MailThreadPage): Promise<void> {
@@ -53,7 +58,7 @@ export class ThreadReader {
                     () => this.failure(new Error('MAIL_COPY_FAILED'), 'message.copy'));
             }
             if (view.abort.signal.aborted || this.closed) {await this.releaseMessages(added); return;}
-            view.messages.push(...added); view.page = page; view.list.sync(view.messages.map(item => ({id: item.message.id, view: item.content}))); this.update(view);
+            view.messages.push(...added); view.page = page; view.list.sync(view.messages.map(item => ({id: item.message.id, view: item.content, outlineName: [item.message.date ? new Date(item.message.date).toLocaleString(this.options.presentation.locale) : '', item.message.from].filter(Boolean).join(' · ')}))); this.update(view);
             this.diagnostic(operationId, 'success', started, added.length);
         } catch (error) {
             await this.releaseMessages(added); this.diagnostic(operationId, 'failure', started, added.length, 'MAIL_READER_MOUNT_FAILED');
@@ -93,7 +98,7 @@ export class ThreadReader {
         const results = await Promise.allSettled(messages.map(item => Promise.resolve().then(() => item.reader?.destroy()).finally(() => item.content.destroy())));
         const failed = results.find(result => result.status === 'rejected'); if (failed?.status === 'rejected') throw failed.reason;
     }
-    private async release(view?: View): Promise<void> {view?.abort.abort(); view?.list.destroy(); if (view) await this.releaseMessages(view.messages);}
+    private async release(view?: View): Promise<void> {view?.abort.abort(); view?.releaseOutline?.(); view?.list.destroy(); if (view) await this.releaseMessages(view.messages);}
     setVisible(visible: boolean): void {this.view?.list.setActive(visible);}
     suspend(): void {this.revision++; this.closed = true; this.view?.abort.abort();}
     async destroy(): Promise<void> {this.suspend(); await Promise.allSettled([...this.pending]); await this.release(this.view); this.view = undefined;}
