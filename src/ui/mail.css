@@ -31,6 +31,7 @@
 .mail__reader [hidden] { display: none !important; }
 .mail__thread { min-width: 0; max-width: 1120px; width: 100%; box-sizing: border-box; margin-inline: auto; padding: 28px 32px; }
 .mail__thread-header { flex-wrap: wrap; gap: 16px; align-items: center; }
+.mail__thread-header--hosted { display: block; }
 .mail__thread-title { flex: 1; min-width: 140px; margin: 0; overflow-wrap: anywhere; font-size: 22px; font-weight: 500; line-height: 1.4; }
 .mail__actions { flex-shrink: 0; }
 .mail__actions .mail__button { border-color: transparent; border-radius: 50%; }

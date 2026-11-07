@@ -8,6 +8,7 @@ export interface MailPresentation {
     createOperationId(): string;
 }
 export interface MailUIOptions {
+    mountTitleBar?(container: HTMLElement, parts: import('@nestos/ui-common').ContentTitleBarParts): () => void;
     onContentSelection?(selection: import('@nestos/mdxeditor').ContentSelection, signal: AbortSignal): Promise<void>;
     client: MailClient; sidebar: HTMLElement; editor: HTMLElement; presentation: MailPresentation;
     createReader?(container: HTMLElement, content: string, title: string): Promise<MailReader>;

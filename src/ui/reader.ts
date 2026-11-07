@@ -5,7 +5,7 @@ import {element, button, type MailUIOptions} from './ports';
 import {messageCard, copyMessage, type MessageView} from './message';
 interface View {
     list: ContentListView; page: MailThreadPage; section: HTMLElement; body: HTMLElement; status: HTMLElement; messages: MessageView[];
-    releaseOutline?: () => void; more: HTMLButtonElement; fold: HTMLButtonElement; unfold: HTMLButtonElement; abort: AbortController;
+    releaseOutline?: () => void; releaseTitleBar?: () => void; more: HTMLButtonElement; fold: HTMLButtonElement; unfold: HTMLButtonElement; abort: AbortController;
 }
 export class ThreadReader {
     private view?: View;
@@ -45,7 +45,12 @@ export class ThreadReader {
             errorLabel: p.text('outlineError'), expandLabel: p.text('unfold'), collapseLabel: p.text('fold'),
             read: () => view.list.getOutline(), select: id => {view.list.reveal(id);},
             onDiagnostic: event => {try {p.diagnostic?.({...event, operation: 'mail.view', stage: 'outline.' + event.stage});} catch { /* Keep diagnostics observational. */ }}});
-        header.append(title, actions); section.append(header, status, body, more); this.update(view); return view;
+        header.append(title, actions);
+        if (this.options.mountTitleBar) {
+            view.releaseTitleBar = this.options.mountTitleBar(header, {title, actions: [...actions.children] as HTMLElement[]});
+            actions.hidden = true; header.classList.add('mail__thread-header--hosted');
+        }
+        section.append(header, status, body, more); this.update(view); return view;
     }
     private async append(view: View, page: MailThreadPage): Promise<void> {
         const added: MessageView[] = [], started = Date.now(), operationId = this.options.presentation.createOperationId();
@@ -99,7 +104,7 @@ export class ThreadReader {
         const results = await Promise.allSettled(messages.map(item => Promise.resolve().then(() => item.reader?.destroy()).finally(() => item.content.destroy())));
         const failed = results.find(result => result.status === 'rejected'); if (failed?.status === 'rejected') throw failed.reason;
     }
-    private async release(view?: View): Promise<void> {view?.abort.abort(); view?.releaseOutline?.(); view?.list.destroy(); if (view) await this.releaseMessages(view.messages);}
+    private async release(view?: View): Promise<void> {view?.abort.abort(); view?.releaseTitleBar?.(); view?.releaseOutline?.(); view?.list.destroy(); if (view) await this.releaseMessages(view.messages);}
     setVisible(visible: boolean): void {if (!visible) this.revision++; this.view?.list.setActive(visible);}
     suspend(): void {this.revision++; this.closed = true; this.view?.abort.abort();}
     async destroy(): Promise<void> {this.suspend(); await Promise.allSettled([...this.pending]); await this.release(this.view); this.view = undefined;}
