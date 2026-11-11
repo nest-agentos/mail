@@ -1,5 +1,6 @@
+import {formatDateTime,mountOutlinePopup,copyText} from '@nestos/ui-common';
 import {ContentListView, ContentReader} from '@nestos/mdxeditor';
-import {mountOutlinePopup, copyText} from '@nestos/ui-common';
+
 import type {MailThreadPage} from '../contracts';
 import {element, button, type MailUIOptions} from './ports';
 import {messageCard, copyMessage, type MessageView} from './message';
@@ -64,7 +65,7 @@ export class ThreadReader {
                     () => this.failure(new Error('MAIL_COPY_FAILED'), 'message.copy'));
             }
             if (view.abort.signal.aborted || this.closed) {await this.releaseMessages(added); return;}
-            view.messages.push(...added); view.page = page; view.list.sync(view.messages.map(item => ({id: item.message.id, view: item.content, outlineName: [item.message.date ? new Date(item.message.date).toLocaleString(this.options.presentation.locale) : '', item.message.from].filter(Boolean).join(' · ')}))); this.update(view);
+            view.messages.push(...added); view.page = page; view.list.sync(view.messages.map(item => ({id: item.message.id, view: item.content, outlineName: [item.message.date ? formatDateTime(new Date(item.message.date), this.options.presentation.locale) : '', item.message.from].filter(Boolean).join(' · ')}))); this.update(view);
             this.diagnostic(operationId, 'success', started, added.length);
         } catch (error) {
             await this.releaseMessages(added); this.diagnostic(operationId, 'failure', started, added.length, 'MAIL_READER_MOUNT_FAILED');

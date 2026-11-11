@@ -1,3 +1,4 @@
+import {formatDateTime} from '@nestos/ui-common';
 import {ContentView} from '@nestos/mdxeditor';
 import type {MailThreadPage} from '../contracts';
 import {element, type MailPresentation, type MailReader} from './ports';
@@ -19,5 +20,5 @@ export function messageCard(message: Message, p: MailPresentation, expanded: boo
 export function copyMessage(message: Message, t: MailPresentation['text']): string {
     return [message.subject, `${t('from')}: ${message.from}`, `${t('to')}: ${message.to}`,
         `${t('account')}: ${message.source.provider} / ${message.source.account}`,
-        `${t('date')}: ${message.date ? new Date(message.date).toLocaleString() : ''}`, '', message.body].join('\n');
+        `${t('date')}: ${message.date ? formatDateTime(new Date(message.date)) : ''}`, '', message.body].join('\n');
 }

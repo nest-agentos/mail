@@ -1,3 +1,4 @@
+import {formatDateTime} from '@nestos/ui-common';
 import type {MailPage, MailQuery, MailThreadPage} from '../contracts';
 import {ThreadReader} from './reader';
 import {button, element, type MailUIOptions} from './ports';
@@ -83,7 +84,7 @@ export class MailWorkbench {
             row.className = 'mail__row'; row.dataset.threadId = thread.id;
             this.snapshots.set(thread.id, thread.readSnapshot);
             row.replaceChildren(element('strong', 'mail__subject', thread.subject), element('span', 'mail__summary',
-                [thread.from, thread.date ? new Date(thread.date).toLocaleString() : '', `${thread.count} ${t('messages')}`].filter(Boolean).join(' · ')));
+                [thread.from, thread.date ? formatDateTime(new Date(thread.date)) : '', `${thread.count} ${t('messages')}`].filter(Boolean).join(' · ')));
             this.readStatus(row, thread.unread);
             row.setAttribute('aria-current', String(this.active === thread.id)); this.list.append(row);
         }
