@@ -9,6 +9,7 @@ export class MailWorkbench {
     private query: MailQuery = {page: 1};
     private revision = 0;
     private active = '';
+    private opening = 0;
     private readonly snapshots = new Map<string, string>();
     private readonly confirmations = new Set<Promise<void>>();
     private visible = true;
@@ -96,18 +97,24 @@ export class MailWorkbench {
     private async reload(): Promise<void> {
         try {await this.options.client.refreshMail(); await this.refresh();} catch (error) {this.failure(error, 'mail.refresh');}
     }
-    async openResource(id: string): Promise<void> {
+    openResource(id: string): Promise<void> {return this.presentThread(id, true);}
+    openInitialResource(id: string): Promise<void> {return this.presentThread(id, false);}
+    private async presentThread(id: string, confirm: boolean): Promise<void> {
         if (!id || id === '/') return;
+        this.opening++;
         try {
             const page = await this.reader.open(id); if (!page || !this.visible || this.abort.signal.aborted) return;
             const active = page.id;
             this.active = active; this.options.selected?.(active);
             for (const row of this.list.querySelectorAll<HTMLElement>('[data-thread-id]')) row.setAttribute('aria-current', String(row.dataset.threadId === active));
+            if (!confirm) return;
             const confirmation = this.confirmRead(page); this.confirmations.add(confirmation);
             void confirmation.then(() => this.confirmations.delete(confirmation), () => this.confirmations.delete(confirmation));
         } catch (error) {this.failure(error, 'thread.open');}
+        finally {this.opening--;}
     }
     getActiveResourceId(): string {return this.active;}
+    firstSidebarResource(): string | undefined {return this.opening ? undefined : this.snapshots.keys().next().value;}
     private readStatus(row: HTMLElement, unread: boolean): void {
         row.dataset.unread = String(unread);
         let status = row.querySelector<HTMLElement>('.mail__read-status');

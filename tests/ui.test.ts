@@ -123,3 +123,17 @@ it('indexes message windows with date and sender and unfolds the selected reader
     expect(f.createReader).toHaveBeenCalledTimes(2);
     await f.workbench.destroy(); expect(f.editor.querySelector('.ui-outline-popup')).toBeNull();
 });
+
+it('renders the startup thread without marking it read until the user opens it', async () => {
+    const f = await ui(1);
+    const confirm = vi.spyOn(f.client, 'confirmThreadRead');
+    await f.workbench.start();
+    const id = f.workbench.firstSidebarResource();
+    expect(id).toBeTruthy();
+    await f.workbench.openInitialResource(id!);
+    expect(f.editor.textContent).toContain('secret0');
+    expect(f.sidebar.querySelector('.mail__row')?.getAttribute('aria-current')).toBe('true');
+    expect(confirm).not.toHaveBeenCalled();
+    f.sidebar.querySelector<HTMLButtonElement>('.mail__row')!.click();
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+});
