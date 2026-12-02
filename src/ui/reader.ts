@@ -14,9 +14,11 @@ export class ThreadReader {
     private closed = false;
     private readonly pending = new Set<Promise<unknown>>();
     constructor(private readonly options: MailUIOptions, private readonly failure: (error: unknown, stage: string) => void) {}
-    open(id: string): Promise<MailThreadPage | undefined> {return this.track(this.prepare(id, ++this.revision));}
-    private async prepare(id: string, generation: number): Promise<MailThreadPage | undefined> {
-        const page = await this.options.client.readThread({id});
+    open(id: string, seed?: MailThreadPage): Promise<MailThreadPage | undefined> {
+        return this.track(this.prepare(id, ++this.revision, seed));
+    }
+    private async prepare(id: string, generation: number, seed?: MailThreadPage): Promise<MailThreadPage | undefined> {
+        const page = seed ?? await this.options.client.readThread({id});
         if (generation !== this.revision || this.closed) return;
         const view = this.mount(page);
         try {await this.append(view, page);}

@@ -31,6 +31,18 @@ it('loads one twenty-thread page, creates no reader until activation and searche
     await vi.waitFor(() => expect(f.sidebar.querySelectorAll('.mail__row')).toHaveLength(1));
     expect(f.sidebar.textContent).toContain('Topic 0'); expect(f.read).not.toHaveBeenCalled();
 });
+it('defers the mobile sidebar query until it becomes visible', async () => {
+    const f = await ui(1);
+    f.workbench.setNavigationVisible(false);
+    await f.workbench.start();
+    await f.workbench.openInitialResource('/first/one/0.email');
+    f.workbench.invalidateFromEvents();
+    expect(f.editor.textContent).toContain('secret0');
+    expect(f.query).not.toHaveBeenCalled();
+    f.workbench.setNavigationVisible(true);
+    await vi.waitFor(() => expect(f.sidebar.querySelectorAll('.mail__row')).toHaveLength(1));
+    expect(f.query).toHaveBeenCalledOnce();
+});
 it('renders independent content readers with informative summaries and per-message and bulk folding', async () => {
     const f = await ui(1); await write(f.files, '/first/one/reply.email', 'Subject: Re: Topic 0\nFrom: reply@example.test\n\nSecond body');
     const clipboard = vi.fn(async () => {}); Object.defineProperty(navigator, 'clipboard', {value: {writeText: clipboard}, configurable: true});

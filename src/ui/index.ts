@@ -1,11 +1,24 @@
 import {formatDateTime} from '@nestos/ui-common';
 import type {MailPage, MailQuery, MailThreadPage} from '../contracts';
-import {ThreadReader} from './reader';
+import type {ThreadReader} from './reader';
 import {button, element, type MailUIOptions} from './ports';
 export type {MailUIOptions, MailPresentation, MailReader} from './ports';
+
+let readerModule: Promise<typeof import('./reader')> | undefined;
+
+export function preloadMailThreadReader(): Promise<unknown> {return loadThreadReader();}
+
+function loadThreadReader() {
+    return readerModule ??= import('./reader').catch(error => {
+        readerModule = undefined;
+        throw new Error('MAIL_READER_LOAD_FAILED', {cause: error});
+    });
+}
+
 export class MailWorkbench {
     private readonly abort = new AbortController();
-    private readonly reader: ThreadReader;
+    private reader?: ThreadReader;
+    private threadRevision = 0;
     private query: MailQuery = {page: 1};
     private revision = 0;
     private active = '';
@@ -13,6 +26,7 @@ export class MailWorkbench {
     private readonly snapshots = new Map<string, string>();
     private readonly confirmations = new Set<Promise<void>>();
     private visible = true;
+    private navigationVisible = true;
     private dirty = false;
     private loading?: Promise<void>;
     private timer?: ReturnType<typeof setTimeout>;
@@ -24,7 +38,7 @@ export class MailWorkbench {
     private pageLabel!: HTMLElement;
     private previous!: HTMLButtonElement;
     private next!: HTMLButtonElement;
-    constructor(private readonly options: MailUIOptions) {this.reader = new ThreadReader(options, (error, stage) => this.failure(error, stage));}
+    constructor(private readonly options: MailUIOptions) {}
     async start(): Promise<void> {this.mount(); await this.refresh();}
     private mount(): void {
         const {sidebar, editor, presentation: p} = this.options, signal = this.abort.signal, t = p.text;
@@ -55,10 +69,10 @@ export class MailWorkbench {
     private refresh(): Promise<void> {
         if (this.abort.signal.aborted) return Promise.resolve();
         this.dirty = true;
-        return this.loading ??= this.drain().finally(() => {this.loading = undefined; if (this.dirty && this.visible && !this.abort.signal.aborted) void this.refresh();});
+        return this.loading ??= this.drain().finally(() => {this.loading = undefined; if (this.dirty && this.listVisible()) void this.refresh();});
     }
     private async drain(): Promise<void> {
-        while (this.dirty && this.visible && !this.abort.signal.aborted) {
+        while (this.dirty && this.listVisible()) {
             this.dirty = false; const revision = this.revision;
             this.options.sidebar.setAttribute('aria-busy', 'true');
             try {
@@ -100,18 +114,26 @@ export class MailWorkbench {
     openResource(id: string): Promise<void> {return this.presentThread(id, true);}
     openInitialResource(id: string): Promise<void> {return this.presentThread(id, false);}
     private async presentThread(id: string, confirm: boolean): Promise<void> {
-        if (!id || id === '/') return;
+        if (!id || id === '/' || !this.visible || this.abort.signal.aborted) return;
+        const revision = ++this.threadRevision;
         this.opening++;
         try {
-            const page = await this.reader.open(id); if (!page || !this.visible || this.abort.signal.aborted) return;
+            const page = this.reader ? await this.reader.open(id) : await this.openFirstThread(id, revision);
+            if (!page || revision !== this.threadRevision || this.abort.signal.aborted) return;
             const active = page.id;
             this.active = active; this.options.selected?.(active);
             for (const row of this.list.querySelectorAll<HTMLElement>('[data-thread-id]')) row.setAttribute('aria-current', String(row.dataset.threadId === active));
             if (!confirm) return;
             const confirmation = this.confirmRead(page); this.confirmations.add(confirmation);
             void confirmation.then(() => this.confirmations.delete(confirmation), () => this.confirmations.delete(confirmation));
-        } catch (error) {this.failure(error, 'thread.open');}
+        } catch (error) {if (revision === this.threadRevision) this.failure(error, 'thread.open');}
         finally {this.opening--;}
+    }
+    private async openFirstThread(id: string, revision: number): Promise<MailThreadPage | undefined> {
+        const [{ThreadReader}, page] = await Promise.all([loadThreadReader(), this.options.client.readThread({id})]);
+        if (revision !== this.threadRevision || this.abort.signal.aborted) return;
+        this.reader ??= new ThreadReader(this.options, (error, stage) => this.failure(error, stage));
+        return this.reader.open(id, page);
     }
     getActiveResourceId(): string {return this.active;}
     firstSidebarResource(): string | undefined {return this.opening ? undefined : this.snapshots.keys().next().value;}
@@ -144,10 +166,16 @@ export class MailWorkbench {
         this.query = {sourceId: query.sourceId ?? query.source, search: query.search ?? query.query, searchMode: query.searchMode, page: query.page ?? 1};
         this.search.value = this.query.search ?? ''; this.mode.value = this.query.searchMode ?? 'headers'; this.invalidateFromEvents();
     }
-    invalidateFromEvents(): void {this.revision++; this.dirty = true; if (this.visible) void this.refresh();}
-    setVisible(visible: boolean): void {this.visible = visible; this.reader.setVisible(visible); if (visible && this.dirty) void this.refresh();}
-    suspendForRecovery(): void {this.abort.abort(); clearTimeout(this.timer); this.reader.suspend();}
-    async destroy(): Promise<void> {this.suspendForRecovery(); await this.loading; await this.reader.destroy(); await Promise.allSettled([...this.confirmations]); await this.options.client.dispose();}
+    private listVisible(): boolean {return this.visible && this.navigationVisible && !this.abort.signal.aborted;}
+    invalidateFromEvents(): void {this.revision++; this.dirty = true; if (this.listVisible()) void this.refresh();}
+    setVisible(visible: boolean): void {
+        if (!visible) this.threadRevision++;
+        this.visible = visible; this.reader?.setVisible(visible);
+        if (this.listVisible() && this.dirty) void this.refresh();
+    }
+    setNavigationVisible(visible: boolean): void {this.navigationVisible = visible; if (this.listVisible() && this.dirty) void this.refresh();}
+    suspendForRecovery(): void {this.abort.abort(); clearTimeout(this.timer); this.reader?.suspend();}
+    async destroy(): Promise<void> {this.suspendForRecovery(); await this.loading; await this.reader?.destroy(); await Promise.allSettled([...this.confirmations]); await this.options.client.dispose();}
     private failure(error: unknown, stage: string): void {
         if (this.abort.signal.aborted) return;
         const raw = (error as {code?: string})?.code ?? (error instanceof Error ? error.message : '');
