@@ -4,6 +4,16 @@ import {normalizeSearch, parseMail, parseMailSource, safeCode, threadId} from '.
 import type {IndexedMail, MailIndex} from './storage';
 export const parent = (path: string) => path.slice(0, path.lastIndexOf('/')) || '/';
 export const stamp = (node: FSFileNode) => JSON.stringify([node.version, node.modifiedAt, node.size]);
+export function matchesStamp(node: FSFileNode, expected: string): boolean {
+    if (stamp(node) === expected) return true;
+    // List and stat paths can round the same filesystem timestamp differently.
+    try {
+        const value: unknown = JSON.parse(expected);
+        return Array.isArray(value) && value.length === 3 && value[0] === node.version
+            && typeof value[1] === 'number' && Math.abs(value[1] - node.modifiedAt) <= 0.001
+            && value[2] === node.size;
+    } catch {return false;}
+}
 export async function text(files: IFileSystem, node: FSFileNode, limit = 512 * 1024): Promise<string> {
     if ((node.size ?? 0) > limit) throw new Error('MAIL_FILE_TOO_LARGE');
     const content = await files.driver.readContent(node.path, {encoding: 'utf-8', length: limit + 1});

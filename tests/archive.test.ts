@@ -51,6 +51,21 @@ it('bounds thread body pages and rejects changed revisions before appending', as
     await f.files.driver.delete(['/first/one/0.email']); await f.client.refreshMail();
     await expect(f.client.readThread({id: first.id, offset: 20, revision: first.revision})).rejects.toThrow('MAIL_THREAD_CHANGED');
 });
+it('accepts filesystem timestamp rounding differences while checking the file version', async () => {
+    const f = await archive(1), page = await f.client.queryMail();
+    const original = f.files.driver.getNode.bind(f.files.driver);
+    let changeVersion = false;
+    vi.spyOn(f.files.driver, 'getNode').mockImplementation(async path => {
+        const node = await original(path);
+        return node?.type === 'file' && path.endsWith('.email')
+            ? {...node, modifiedAt: node.modifiedAt + 0.0003, version: changeVersion ? node.version + 1 : node.version}
+            : node;
+    });
+    const {id} = page.threads[0];
+    expect((await f.client.readThread({id})).messages[0].body).toContain('Body secret0');
+    changeVersion = true;
+    await expect(f.client.readThread({id})).rejects.toThrow('MAIL_THREAD_CHANGED');
+});
 it('coalesces simultaneous cold reads', async () => {
     const f = await archive(1), read = vi.spyOn(f.files.driver, 'readContent');
     await Promise.all([f.client.queryMail(), f.client.queryMail({search: 'Topic'})]); expect(read).toHaveBeenCalledTimes(2);

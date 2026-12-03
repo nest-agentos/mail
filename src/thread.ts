@@ -2,7 +2,7 @@ import type {IFileSystem} from '@nestos/vfs-core';
 import {MAIL_PAGE_SIZE, type MailThreadPage, type MailThreadQuery} from './contracts';
 import {parseMail} from './model';
 import {newest, validateThreadQuery} from './query';
-import {pool, stamp, text} from './scan';
+import {matchesStamp, pool, text} from './scan';
 import type {MailIndex} from './storage';
 import {threadSnapshot} from './read-state';
 export async function readThread(index: MailIndex, files: IFileSystem, query: MailThreadQuery, invalidate: () => void): Promise<MailThreadPage> {
@@ -19,9 +19,9 @@ export async function readThread(index: MailIndex, files: IFileSystem, query: Ma
     }
     const messages = await pool(selected, async row => {
         const node = await files.driver.getNode(row.summary.id);
-        if (!node || node.type !== 'file' || stamp(node) !== row.stamp) {invalidate(); throw new Error('MAIL_THREAD_CHANGED');}
+        if (!node || node.type !== 'file' || !matchesStamp(node, row.stamp)) {invalidate(); throw new Error('MAIL_THREAD_CHANGED');}
         const document = parseMail(await text(files, node), node.name), after = await files.driver.getNode(row.summary.id);
-        if (!after || after.type !== 'file' || stamp(after) !== row.stamp) {invalidate(); throw new Error('MAIL_THREAD_CHANGED');}
+        if (!after || after.type !== 'file' || !matchesStamp(after, row.stamp)) {invalidate(); throw new Error('MAIL_THREAD_CHANGED');}
         return {...row.summary, body: document.body, source: sources.get(row.summary.sourceId)!};
     });
     const next = offset + messages.length;
