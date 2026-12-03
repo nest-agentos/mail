@@ -30,6 +30,18 @@ it('reuses a persistent index after reopening and reads only modified message bo
     expect((await reopened.queryMail({search: 'searchableword', searchMode: 'content'})).total).toBe(1);
     await f.files.driver.delete(['/first/one/1.email']); await reopened.refreshMail(); expect((await reopened.queryMail()).total).toBe(2);
 });
+it('filters by received dates before grouping while keeping the full thread read state', async () => {
+    const f = await archive(25), fromDate = Date.UTC(2026, 10, 1), toDate = fromDate + 3 * 60_000;
+    await write(f.files, '/first/one/latest.email', 'Subject: Re: Topic 0\nDate: Mon, 9 Nov 2026 12:00:00 GMT\n\nLater reply');
+    await write(f.files, '/first/one/unknown.email', 'Subject: Missing date\n\nUndated message');
+    const all = await f.client.queryMail({search: 'topic 0'});
+    await f.client.confirmThreadRead(all.threads[0]);
+    const page = await f.client.queryMail({fromDate, toDate});
+    expect(page).toMatchObject({total: 3, messageCount: 3, warnings: ['MAIL_MESSAGE_DATE_MISSING']});
+    expect(page.threads.map(row => row.subject)).toEqual(['Topic 2', 'Topic 1', 'Topic 0']);
+    expect(page.threads.at(-1)).toMatchObject({id: all.threads[0].id, count: 2, date: fromDate, unread: false});
+    await expect(f.client.queryMail({fromDate, toDate: fromDate})).rejects.toMatchObject({code: 'MAIL_QUERY_INVALID'});
+});
 it('groups reply subjects within each account and resolves legacy file links without cross-account merges', async () => {
     const f = await archive(1);
     await write(f.files, '/first/one/reply.email', 'Subject: Re: Fwd: Topic 0\nFrom: reply@example.test\n\nReply body');

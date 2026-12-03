@@ -5,7 +5,11 @@ export interface MailSummary {
 }
 export interface MailThread extends MailSummary {count: number; unread: boolean; readSnapshot: string}
 export interface MailReadConfirmation {id: string; readSnapshot: string}
-export interface MailQuery {sourceId?: string; search?: string; searchMode?: 'headers' | 'content'; page?: number}
+export interface MailQuery {
+    sourceId?: string; search?: string; searchMode?: 'headers' | 'content'; page?: number;
+    /** Filter message timestamps, inclusive at the start and exclusive at the end. */
+    fromDate?: number; toDate?: number;
+}
 export interface MailPage {
     threads: MailThread[]; sources: Array<MailSource & {count: number}>;
     total: number; messageCount: number; page: number; pageSize: number; warnings: string[];
